@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring PLTS 12V LiFePO4</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+    }
+    .container {
+      max-width: 820px;
+      margin: auto;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .status {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      background: #334155;
+    }
+    .status.connected {
+      background: #15803d;
+      color: #fff;
+    }
+    h2 {
+      font-size: 16px;
+      color: #94a3b8;
+      margin: 20px 0 10px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 6px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid #334155;
+    }
+    .label {
+      font-size: 13px;
+      color: #94a3b8;
+    }
+    .value {
+      font-size: 26px;
+      font-weight: bold;
+      margin-top: 6px;
+      color: #38bdf8;
+    }
+    .soc-value {
+      color: #4ade80;
+    }
+    .controls {
+      margin-top: 24px;
+      background: #1e293b;
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+    }
+    input {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      width: 240px;
+      max-width: 100%;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: none;
+      background: #0284c7;
+      color: #fff;
+      font-weight: bold;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+    button.sim {
+      background: #475569;
+      margin-top: 10px;
+      margin-left: 0;
+    }
+    .note {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Dashboard Monitoring PLTS</h1>
+      <div id="mqttStatus" class="status">Menghubungkan MQTT...</div>
+    </div>
+
+    <h2>Baterai 12V LiFePO4 (INA226 + Shunt 50A)</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="label">Kapasitas Baterai (SoC)</div>
+        <div id="batt_soc" class="value soc-value">-- %</div>
+      </div>
+      <div class="card">
+        <div class="label">Tegangan Baterai</div>
+        <div id="batt_v" class="value">-- V</div>
+      </div>
+      <div class="card">
+        <div class="label">Arus (+ Cas / - Beban)</div>
+        <div id="batt_a" class="value">-- A</div>
+      </div>
+    </div>
+
+    <h2>Output AC Inverter (ZMPT101B + ACS712)</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="label">Tegangan AC</div>
+        <div id="ac_v" class="value">-- V</div>
+      </div>
+      <div class="card">
+        <div class="label">Arus Beban AC</div>
+        <div id="ac_a" class="value">-- A</div>
+      </div>
+      <div class="card">
+        <div class="label">Daya Beban AC</div>
+        <div id="ac_w" class="value">-- W</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="label">MQTT Topic (sesuaikan dengan kode ESP32 Anda):</div>
+      <div style="margin-top: 8px;">
+        <input type="text" id="topicInput" value="plts-monitoring/12v/data" />
+        <button onclick="connectMQTT()">Hubungkan</button>
+      </div>
+      <button class="sim" onclick="simulateData()">Tes Tampilan (Simulasi Data)</button>
+      <div id="lastUpdate" class="note">Menunggu data dari ESP32...</div>
+    </div>
+  </div>
+
+  <script>
+    let client = null;
+    let currentTopic = document.getElementById("topicInput").value;
+
+    function updateUI(data) {
+      if (data.batt_soc !== undefined) {
+        document.getElementById("batt_soc").innerText = Number(data.batt_soc).toFixed(1) + " %";
+      }
+      if (data.batt_v !== undefined) {
+        document.getElementById("batt_v").innerText = Number(data.batt_v).toFixed(2) + " V";
+      }
+      if (data.batt_a !== undefined) {
+        const arus = Number(data.batt_a);
+        const tanda = arus > 0 ? "+" : "";
+        document.getElementById("batt_a").innerText = tanda + arus.toFixed(2) + " A";
+      }
+      if (data.ac_v !== undefined) {
+        document.getElementById("ac_v").innerText = Number(data.ac_v).toFixed(1) + " V";
+      }
+      if (data.ac_a !== undefined) {
+        document.getElementById("ac_a").innerText = Number(data.ac_a).toFixed(2) + " A";
+      }
+      if (data.ac_w !== undefined) {
+        document.getElementById("ac_w").innerText = Number(data.ac_w).toFixed(1) + " W";
+      }
+      document.getElementById("lastUpdate").innerText =
+        "Update terakhir: " + new Date().toLocaleTimeString("id-ID");
+    }
+
+    function connectMQTT() {
+      const statusEl = document.getElementById("mqttStatus");
+      currentTopic = document.getElementById("topicInput").value.trim();
+
+      if (client) {
+        client.end(true);
+      }
+
+      statusEl.className = "status";
+      statusEl.innerText = "Menghubungkan...";
+
+      client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+        clientId: "web_plts_" + Math.random().toString(16).substr(2, 8),
+        clean: true,
+        connectTimeout: 4000
+      });
+
+      client.on("connect", () => {
+        statusEl.className = "status connected";
+        statusEl.innerText = "MQTT Terhubung";
+        client.subscribe(currentTopic);
+      });
+
+      client.on("message", (topic, message) => {
+        if (topic === currentTopic) {
+          try {
+            const payload = JSON.parse(message.toString());
+            updateUI(payload);
+          } catch (e) {
+            console.error("Format JSON tidak valid:", message.toString());
+          }
+        }
+      });
+
+      client.on("error", () => {
+        statusEl.className = "status";
+        statusEl.innerText = "Gagal Terhubung";
+      });
+    }
+
+    function simulateData() {
+      updateUI({
+        batt_soc: 82.4,
+        batt_v: 13.28,
+        batt_a: 3.45,
+        ac_v: 220.5,
+        ac_a: 0.82,
+        ac_w: 180.8
+      });
+    }
+
+    connectMQTT();
+  </script>
+</body>
+</html>
